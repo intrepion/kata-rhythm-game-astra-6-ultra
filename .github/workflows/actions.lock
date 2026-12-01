@@ -6,6 +6,9 @@ workflows:
     '.github/workflows/codex-verify.yml':
         - 'actions/checkout@v4.4.0'
         - 'actions/setup-node@v4.4.0'
+    '.github/workflows/coverage.yml':
+        - 'actions/checkout@v4.4.0'
+        - 'actions/setup-node@v4.4.0'
     '.github/workflows/kata-pages.yml':
         - 'actions/checkout@v6.1.0'
         - 'actions/configure-pages@v5.0.0'

@@ -1,0 +1,11 @@
+{
+  "name": "rivet-circuit-coverage-tools",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "istanbul-lib-coverage": "3.2.2",
+    "istanbul-lib-instrument": "6.0.3",
+    "typescript": "5.9.3"
+  }
+}
