@@ -10,10 +10,12 @@ test('track settings update the ready arena and restore the volume after unmutin
   set innerHTML(s){this.html=s;this.tracks=[...s.matchAll(/data-track="([^"]+)"/g)].map(([,track])=>Object.assign(new E(),{dataset:{track}}));}
   addEventListener(k,v){this['on'+k]=v;} click(){this.onclick?.({target:this});}
   getContext(){return ctx;} getBoundingClientRect(){return {left:0,top:0,width:600,height:360,right:600,bottom:360};}
-  setAttribute(){} removeAttribute(){} toggleAttribute(){} showModal(){this.open=true;} close(){this.open=false;} focus(){}
+  setAttribute(k,v){(this.attrs??={})[k]=v;} removeAttribute(){} toggleAttribute(){} showModal(){this.open=true;} close(){this.open=false;} focus(){}
  }
  const $=k=>{if(!n.has(k))n.set(k,new E());return n.get(k);};
- globalThis.document={querySelector:k=>k==='dialog[open]'?['#settings-dialog','#help-dialog'].map($).find(d=>d.open)??null:$(k),querySelectorAll:k=>k.startsWith('[data-track]')?($('#track-list').tracks??[]):k==='dialog'?['#settings-dialog','#help-dialog'].map($):[],addEventListener(){}};
+ const levels=['flow','pulse','surge'].map(difficulty=>Object.assign(new E(),{dataset:{difficulty}}));
+ const closeHelp=Object.assign(new E(),{closest:()=>$('#help-dialog')});
+ globalThis.document={hidden:false,querySelector:k=>k==='dialog[open]'?['#settings-dialog','#help-dialog'].map($).find(d=>d.open)??null:$(k),querySelectorAll:k=>k==='[data-difficulty]'?levels:k==='.close-dialog'?[closeHelp]:k.startsWith('[data-track]')?($('#track-list').tracks??[]):k==='dialog'?['#settings-dialog','#help-dialog'].map($):[],addEventListener:(k,v)=>listeners.set(k,v)};
  const param=()=>({value:0,setTargetAtTime(){},setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}});
  const node=()=>({gain:param(),frequency:param(),Q:param(),delayTime:param(),connect(){},disconnect(){},start(t){started.push(t);},stop(){}});
  class Audio {
@@ -32,7 +34,17 @@ test('track settings update the ready arena and restore the volume after unmutin
  globalThis.localStorage={getItem:k=>saves.get(k)??null,setItem:(k,v)=>saves.set(k,v)};
  let frame;globalThis.requestAnimationFrame=fn=>{frame=fn;};
  await import('../../src/main.ts');
+ const press=(key,overrides={})=>{let prevented=false;listeners.get('keydown')({key,target:new E(),preventDefault(){prevented=true;},...overrides});return prevented;};
  const initial=$('#now-title').textContent;
+ $('#how-button').click();assert.equal($('#help-dialog').open,true);
+ assert.equal(press(' '),false,'modal keeps game shortcuts out');
+ assert.equal(timers.size,0);
+ closeHelp.click();assert.equal($('#help-dialog').open,false);
+ for(const Field of [HTMLInputElement,HTMLSelectElement,HTMLTextAreaElement]){
+  assert.equal(press(' ',{target:new Field()}),false,'form fields retain keyboard behavior');
+ }
+ assert.equal(press(' ',{repeat:true}),true);assert.equal(timers.size,0);
+ assert.equal(press('ArrowLeft'),false,'ready screen does not intercept lane keys');
  $('#track-list').tracks[1].click();assert.notEqual($('#now-title').textContent,initial);
  const bpm=Number($('#now-bpm').textContent);
  $('#practice').onchange({target:{checked:true}});
@@ -54,6 +66,8 @@ test('track settings update the ready arena and restore the volume after unmutin
  $('#start-button').click();await flush();
  assert.equal($('#mode-label').textContent,'PRACTICE SESSION');
  assert.equal(timers.size,1);
+ const currentDifficulty=$('#now-difficulty').textContent;
+ levels[1].click();assert.equal($('#now-difficulty').textContent,currentDifficulty,'difficulty cannot change mid-session');
  const t=tracks[1];const countIn=4.045+3-4*(60/(t.bpm*.75));
  audio.currentTime=Math.max(4,countIn);for(const f of timers.values())f();assert.ok(started.length>0);
  let now=performance.now();frame(now+=100);
@@ -68,13 +82,20 @@ test('track settings update the ready arena and restore the volume after unmutin
  const first=createChart(track,'flow').find(x=>x.kind==='key'||x.type==='key');
  assert.ok(first);
  // After the 1s pause, epoch is current time minus the saved phase plus 15ms.
- const epoch=audio.currentTime-(1-.045)+.015;
+ let epoch=audio.currentTime-(1-.045)+.015;
  audio.currentTime=epoch+first.time+.035;
  for(const f of timers.values())f();
  frame(now+=100);
  listeners.get('keydown')({key:['a','s','w','d'][first.lane],target:new E(),preventDefault(){}});
  assert.ok(Number($('#score').textContent)>0);
  const afterKey=$('#score').textContent;
+ document.hidden=false;listeners.get('visibilitychange')();
+ assert.equal(timers.size,1,'visible document does not pause');
+ document.hidden=true;listeners.get('visibilitychange')();
+ assert.equal($('#mode-label').textContent,'TAKING A BREATH');assert.equal(timers.size,0);
+ document.hidden=false;assert.equal(press(' '),true);await flush();
+ assert.equal($('#mode-label').textContent,'PRACTICE SESSION');assert.equal(timers.size,1);
+ epoch+=.015;
  const mouse=createChart(track,'flow').find(n=>n.kind==='mouse'&&n.time>first.time+.2);
  assert.ok(mouse);
  audio.currentTime=epoch+mouse.time+.035;
@@ -125,7 +146,22 @@ test('track settings update the ready arena and restore the volume after unmutin
  audio.currentTime+=normal.duration+LEAD_IN+2;frame(now+=100);
  assert.equal($('#result-kicker').textContent,'SESSION COMPLETE');
  assert.equal(JSON.parse(saves.get('splitbeat-best-saber-v2'))[normal.id+'-flow'],score);
+ levels[0].click();assert.equal($('#mode-label').textContent,'FIND YOUR FLOW','choosing difficulty dismisses results');
+ assert.equal(levels[0].attrs['aria-pressed'],'true');
+ assert.equal(levels[1].attrs['aria-pressed'],'false');
+ $('#arena-shell').requestFullscreen=async()=>{document.fullscreenElement=$('#arena-shell');};
+ document.exitFullscreen=async()=>{document.fullscreenElement=null;};
+ await $('#fullscreen-button').onclick();
+ assert.equal(document.fullscreenElement,$('#arena-shell'));
+ await $('#fullscreen-button').onclick();
+ assert.equal(document.fullscreenElement,null);
  $('#track-list').tracks[0].click();
  assert.equal($('#now-title').textContent,tracks[0].title);
  assert.equal($('#mode-label').textContent,'FIND YOUR FLOW');
+ assert.equal(press(' '),true);await flush();assert.equal($('#mode-label').textContent,'IN THE FLOW');
+ assert.equal(press(' '),true);assert.equal($('#mode-label').textContent,'TAKING A BREATH');
+ await $('#pause-button').onclick();await flush();
+ assert.equal($('#mode-label').textContent,'IN THE FLOW');
+ press('Escape');assert.equal($('#mode-label').textContent,'TAKING A BREATH');
+ $('#leave-paused').click();assert.equal($('#mode-label').textContent,'FIND YOUR FLOW');assert.equal(timers.size,0);
 });
