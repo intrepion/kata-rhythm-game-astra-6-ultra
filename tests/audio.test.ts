@@ -4,7 +4,9 @@ import { MusicEngine } from '../src/audio.ts';
 
 class FakeParam {
   value = 0;
+  setValues: number[] = [];
   setValueAtTime(value: number) {
+    this.setValues.push(value);
     this.value = value;
   }
   setTargetAtTime(value: number) {
@@ -36,6 +38,7 @@ class FakeNode {
 }
 
 class FakeSource extends FakeNode {
+  onended: (() => void) | null = null;
   startedAt = Number.NaN;
   stoppedImmediately = false;
   start(at: number) {
@@ -63,8 +66,11 @@ class FakeAudioContext {
   createDelay() {
     return new FakeNode();
   }
+  filters: FakeNode[] = [];
   createBiquadFilter() {
-    return new FakeNode();
+    const filter = new FakeNode();
+    this.filters.push(filter);
+    return filter;
   }
   createBuffer() {
     return { getChannelData: () => new Float32Array(this.sampleRate) };
@@ -86,13 +92,13 @@ class FakeAudioContext {
   }
 }
 
-function fixture(t: TestContext) {
+function fixture(t: TestContext, api = 'AudioContext') {
   const context = new FakeAudioContext();
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
     value: {
-      AudioContext: class {
+      [api]: class {
         constructor() {
           return context;
         }
@@ -260,4 +266,36 @@ test('an old pending resume cannot resume a replacement song', async (t) => {
 
   assert.equal(engine.running, false, 'the replacement song stays paused');
   assert.equal(engine.time, 0);
+});
+
+test('legacy Web Audio plays the Hyperlink fill and disconnects a finished sound', async (t) => {
+  const { engine, context, advanceTo, start } = fixture(t, 'webkitAudioContext');
+  const epoch = await start(14, 'hyperlink');
+  advanceTo(epoch + 12);
+  assert.ok(
+    context.filters.some((node) => node.frequency.value === 7500),
+    'late fourth-bar fill',
+  );
+  const source = context.sources[0]!;
+  assert.ok(source.onended, 'a scheduled sound owns its cleanup');
+  source.onended();
+  assert.ok(source.disconnected);
+  engine.stop();
+  assert.equal(source.stoppedImmediately, false, 'finished sound was removed from the live set');
+});
+
+test('an unknown soundtrack uses the default arrangement and paused feedback stays silent', async (t) => {
+  const { engine, context, advanceTo, start } = fixture(t);
+  const epoch = await start(14, 'unknown-saved-track');
+  advanceTo(epoch + 12);
+  assert.ok(
+    context.filters.some((node) => node.frequency.setValues.includes(3100)),
+    'default lead filter',
+  );
+  engine.pause();
+  const scheduled = context.sources.length;
+  engine.pause();
+  engine.hit('key', 'perfect');
+  engine.miss();
+  assert.equal(context.sources.length, scheduled);
 });
